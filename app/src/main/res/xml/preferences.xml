@@ -68,13 +68,6 @@
         app:iconSpaceReserved="false" />
 
 
-    <CheckBoxPreference
-        a:defaultValue="False"
-        a:key="useOldNotification"
-        a:summary="@string/use_old_notification_desc"
-        a:title="@string/use_old_notification"
-        app:iconSpaceReserved="false" />
-
     <Preference
         a:key="showSystemSettings"
         a:summary="@string/show_system_settings_desc"
@@ -103,7 +96,7 @@
         a:title="@string/custom_bmp"
         app:iconSpaceReserved="false" />
     <CheckBoxPreference
-        a:defaultValue="true"
+        a:defaultValue="false"
         a:key="FULLSCREEN"
         a:summary="@string/fullscreen_desc"
         a:title="@string/fullscreen"

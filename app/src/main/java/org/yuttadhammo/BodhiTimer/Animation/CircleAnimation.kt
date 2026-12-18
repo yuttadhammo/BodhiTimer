@@ -33,6 +33,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.VectorDrawable
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
+import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
 import org.yuttadhammo.BodhiTimer.Animation.TimerAnimation.TimerDrawing
 import org.yuttadhammo.BodhiTimer.R
@@ -120,11 +121,11 @@ internal class CircleAnimation(private val mContext: Context) : TimerDrawing {
         val colors: IntArray
 
         colors = intArrayOf(
-            MaterialColors.getColor(mContext, R.attr.colorSurface, 0),
-            MaterialColors.getColor(mContext, R.attr.colorOnSurface, 1),
-            MaterialColors.getColor(mContext, R.attr.colorSurface, 0),
-            MaterialColors.getColor(mContext, R.attr.colorSurfaceVariant, 0),
-            MaterialColors.getColor(mContext, R.attr.colorOnSurface, 1))
+            MaterialColors.getColor(mContext, MaterialR.attr.colorSurface, 0),
+            MaterialColors.getColor(mContext, MaterialR.attr.colorOnSurface, 1),
+            MaterialColors.getColor(mContext, MaterialR.attr.colorSurface, 0),
+            MaterialColors.getColor(mContext, MaterialR.attr.colorSurfaceVariant, 0),
+            MaterialColors.getColor(mContext, MaterialR.attr.colorOnSurface, 1))
 
         mEnsoBitmap = getBitmapFromVector(mContext, R.drawable.enso)
         eHeight = mEnsoBitmap!!.height
@@ -227,7 +228,7 @@ internal class CircleAnimation(private val mContext: Context) : TimerDrawing {
         val timeAngle = 360 * (1 - progress)
         var ucAngle = START_ANGLE + timeAngle
 //        val mArcPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-//        mArcPaint!!.color = MaterialColors.getColor(mContext, R.attr.colorPrimary, 0)
+//        mArcPaint!!.color = MaterialColors.getColor(mContext, MaterialR.attr.colorPrimary, 0)
         if (ucAngle > 360) ucAngle -= 360
         canvas.drawArc(mArcRect, ucAngle, 360 - 360 * (1 - progress), true, mArcPaint!!)
     }

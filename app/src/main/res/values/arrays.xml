@@ -83,36 +83,35 @@
       <item>@string/setting.sound_name_sound_file</item>
     </string-array>
     <!--suppress CheckTagEmptyBody -->
-    <string-array name="sound_uris">
+    <array name="sound_uris">
         <item></item>
         <!--
              For consistent naming, we should use 'bell_3' instead of
              'bell'. The reason why we didn't do this is for backward
              compatibility,
         -->
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bell</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bell_2</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bell_1</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bell1</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bell2</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bell3</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bell4</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/gong</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/gong1</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/gong2</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bowl</item>
+        <item>@raw/bell</item>
+        <item>@raw/bell_2</item>
+        <item>@raw/bell_1</item>
+        <item>@raw/bell1</item>
+        <item>@raw/bell2</item>
+        <item>@raw/bell3</item>
+        <item>@raw/bell4</item>
+        <item>@raw/gong</item>
+        <item>@raw/gong1</item>
+        <item>@raw/gong2</item>
+        <item>@raw/bowl</item>
         <!--
              For consistent naming, we should use 'bowl1' instead of
              'bowl_low'. The reason why we didn't do this is for
              backward compatibility,
         -->
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bowl_low</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/bowl2</item>
-        <item>android.resource://org.yuttadhammo.BodhiTimer/raw/birds</item>
+        <item>@raw/bowl_low</item>
+        <item>@raw/bowl2</item>
+        <item>@raw/birds</item>
         <item>system</item>
         <item>file</item>
-        <item>tts</item>
-    </string-array>
+    </array>
     <!-- Reply Preference -->
 
     <string-array name="themeNames" translatable="false">

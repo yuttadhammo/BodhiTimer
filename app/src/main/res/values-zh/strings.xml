@@ -45,7 +45,7 @@
     <string name="play_pre_sound">测试计时器启动铃声</string>
     <string name="play_pre_sound_desc">播放当前计时器启动铃声</string>
     <string name="volume">铃声音量</string>
-    <string name="volume_desc">大小为媒体音量大小的百分比</string>
+    <string name="volume_desc">闹钟音量的百分比</string>
     <string name="notification">通知</string>
     <string name="auto_restart">自动重启计时器</string>
     <string name="auto_restart_desc">计时器运行结束后自动重启</string>
@@ -204,9 +204,7 @@ there is not one thing.\"
     <string name="open_timer">打开菩提计时器</string>
     <string name="service_channel_name">服务</string>
     <string name="service_channel_description">菩提计时器正在运行的通知</string>
-    <string name="service_text">菩提只向心觅，何劳向外求玄？</string>
-    <string name="use_old_notification">使用旧的通知方法</string>
-    <string name="use_old_notification_desc">如遇到崩溃或提醒不可靠，可尝试此选项</string>
+    <string name="service_text">计时器正在运行</string>
 </resources>
 
 

@@ -175,3 +175,6 @@ lint/tmp/
 *.hprof
 /key.properties
 /.idea/deploymentTargetDropDown.xml
+.kotlin/
+*.p12
+*.idsig

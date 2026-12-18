@@ -1,5 +1,6 @@
 package org.yuttadhammo.BodhiTimer.Util
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,8 +8,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceManager
 import org.yuttadhammo.BodhiTimer.R
 import org.yuttadhammo.BodhiTimer.TimerActivity
@@ -19,20 +22,32 @@ object Notifications {
 
     private const val ALARM_CHANNEL_ID = "ALARMS"
     private const val SERVICE_CHANNEL_ID = "SERVICE"
+    private const val COUNTDOWN_ID = 1311
 
+    fun showCountdown(context: Context, deadline: Long) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) return
+        val countdown = serviceBuilder(context)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setWhen(deadline)
+            .setShowWhen(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            countdown.setUsesChronometer(true).setChronometerCountDown(true)
+        }
+        context.getSystemService(NotificationManager::class.java).notify(COUNTDOWN_ID, countdown.build())
+    }
+
+    fun clearCountdown(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancel(COUNTDOWN_ID)
+    }
 
     fun show(context: Context, time: Int) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) return
         Timber.v("Showing notification... $time")
 
-        // Get Notification Manager & Prefs
-        val mNotificationManager =
-            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-
-
-        // Cancel any previous notifications
-        mNotificationManager.cancelAll()
-
+        val mNotificationManager = context.getSystemService(NotificationManager::class.java)
 
         // Construct strings
         val setTimeStr = Time.time2humanStr(context, time)
@@ -46,31 +61,34 @@ object Notifications {
             .setSmallIcon(R.drawable.notification)
             .setContentTitle(text)
             .setContentText(textLatest)
+            .setContentIntent(openTimer(context))
+            .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
 
         // Handle light and vibrate in older devices
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            legacyHandler(mBuilder, prefs)
+            legacyHandler(mBuilder, PreferenceManager.getDefaultSharedPreferences(context))
         }
 
         mNotificationManager.notify(0, mBuilder.build())
     }
 
-    fun getServiceNotification(context: Context): Notification {
+    fun getServiceNotification(context: Context) = serviceBuilder(context)
+        .setContentText(context.getText(R.string.playing_bell))
+        .build()
 
-        // Create pending intent to be triggered when user clicks on notification
-        val contentIntent = PendingIntent.getActivity(
-            context, 0,
-            Intent(context, TimerActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-        )
+    fun openTimer(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, 0, Intent(context, TimerActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun serviceBuilder(context: Context): NotificationCompat.Builder {
 
         return NotificationCompat.Builder(context, SERVICE_CHANNEL_ID)
             .setContentTitle(context.getText(R.string.app_name))
             .setContentText(context.getText(R.string.service_text))
             .setSmallIcon(R.drawable.notification)
-            .setContentIntent(contentIntent)
-            .setTicker(context.getText(R.string.service_text))
-            .build()
+            .setContentIntent(openTimer(context))
+            .setSilent(true)
     }
 
     private fun legacyHandler(mBuilder: NotificationCompat.Builder, prefs: SharedPreferences) {

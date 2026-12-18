@@ -1,66 +1,37 @@
 package org.yuttadhammo.BodhiTimer.Models
 
-import android.text.TextUtils
 import org.yuttadhammo.BodhiTimer.Const.SessionTypes
-import timber.log.Timber
 
-class TimerList {
-    class Timer {
-        val duration: Int
-        val uri: String
-        val sessionType: SessionTypes
+class TimerList(serialized: String = "") {
+    data class Timer(
+        val duration: Int,
+        val uri: String,
+        val sessionType: SessionTypes = SessionTypes.REAL
+    )
 
-        constructor(mDuration: Int, mUri: String) : super() {
-            duration = mDuration
-            uri = mUri
-            sessionType = SessionTypes.REAL
-        }
-
-        constructor(mDuration: Int, mUri: String, mSessionType: SessionTypes) : super() {
-            duration = mDuration
-            uri = mUri
-            sessionType = mSessionType
-        }
-    }
-
-    val timers: ArrayList<Timer>
-
-    constructor(advTimeString: String) {
-        timers = timeStringToList(advTimeString)
-    }
-
-    constructor() {
-        timers = ArrayList()
+    // Keep the original format, including the optional third field in older presets.
+    val timers = serialized.split('^').mapNotNullTo(ArrayList()) { item ->
+        val fields = item.split('#', limit = 3)
+        val duration = fields[0].toIntOrNull() ?: return@mapNotNullTo null
+        if (duration <= 0 || fields.size < 2) return@mapNotNullTo null
+        val type = if (fields.getOrNull(2) == SessionTypes.PREPARATION.name)
+            SessionTypes.PREPARATION else SessionTypes.REAL
+        Timer(duration, fields[1], type)
     }
 
     val string: String
-        get() = listToTimeString(timers)
+        get() = timers.joinToString("^") { "${it.duration}#${it.uri}#${it.sessionType}" }
 
     companion object {
-        fun timeStringToList(advTimeString: String): ArrayList<Timer> {
-            val list = ArrayList<Timer>()
-            val advTime = advTimeString.split("^").toTypedArray()
-            for (s in advTime) {
-                // advTime[n] will be of format timeInMs#pathToSound
-                val thisAdvTime = s.split("#").toTypedArray()
-                var duration: Int
-                try {
-                    duration = thisAdvTime[0].toInt()
-                    val timer = Timer(duration, thisAdvTime[1])
-                    list.add(timer)
-                } catch (e: Exception) {
-                    Timber.e(e)
+        fun fromSeconds(times: String): TimerList {
+            val list = TimerList()
+            for (value in times.split(',')) {
+                val seconds = value.toIntOrNull() ?: continue
+                if (seconds in 1..Int.MAX_VALUE / 1000) {
+                    list.timers.add(Timer(seconds * 1000, "sys_def"))
                 }
             }
             return list
-        }
-
-        fun listToTimeString(list: ArrayList<Timer>): String {
-            val stringArray = ArrayList<String?>()
-            for (timer in list) {
-                stringArray.add(timer.duration.toString() + "#" + timer.uri + "#" + timer.sessionType)
-            }
-            return TextUtils.join("^", stringArray)
         }
     }
 }

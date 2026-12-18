@@ -23,7 +23,19 @@ Pause / resume via the button in the bottom left, and stop the timer via the but
 
 Animation may be toggled between an image and one of four circle animations, chosen from the preferences screen.
 
-It uses Android's built-in notification system to trigger the alarm, which means it works even when your device is asleep.
+Bodhi Timer uses exact alarms so the bell can play with the screen off. Check the **Alarm volume** on your phone and try **Preferences → Test Sound** before your first session. Allow notifications to see the countdown and receive silent timer alerts.
+
+## Build and test
+
+Use JDK 17, Android SDK Platform 37.2 and Build Tools 37.0.0. Set `ANDROID_HOME` or specify `sdk.dir` in `local.properties`.
+
+```sh
+./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+# Run with a connected Android 17 emulator or test device
+./gradlew connectedDebugAndroidTest
+```
+
+The debug application ID ends in `.debug` so that tests can run alongside an installed release. The release task uses the existing `key.properties` file when present and builds an unsigned APK otherwise.
 
 ## Features
 

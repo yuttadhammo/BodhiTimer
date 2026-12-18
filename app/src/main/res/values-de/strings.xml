@@ -32,7 +32,7 @@
     <string name="play_pre_sound_desc">Spielt den aktuellen Start-Ton ab.</string>
 
     <string name="volume">Lautstärke</string>
-    <string name="volume_desc">in Prozent der Medienlautstärke</string>
+    <string name="volume_desc">in Prozent der Weckerlautstärke</string>
 
 
     <string name="notification">Benachrichtigung</string>
