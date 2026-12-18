@@ -27,6 +27,7 @@ import org.yuttadhammo.BodhiTimer.Const.TimerState.PAUSED
 import org.yuttadhammo.BodhiTimer.Const.TimerState.RUNNING
 import org.yuttadhammo.BodhiTimer.Const.TimerState.STOPPED
 import org.yuttadhammo.BodhiTimer.Models.AlarmTask
+import org.yuttadhammo.BodhiTimer.Models.AlarmTaskManager
 import org.yuttadhammo.BodhiTimer.Models.TimerList
 import org.yuttadhammo.BodhiTimer.Util.Settings
 import org.yuttadhammo.BodhiTimer.Util.Sounds
@@ -130,6 +131,39 @@ class TimerActivityTest {
             manager.stop()
             assertNull(manager.onAlarmEnd(cancelled))
             assertFalse(alarm.isScheduled())
+        }
+    }
+
+    @Test
+    fun pausedSessionFromBeforeTheUpgradeResumesInTheCorrectInterval() {
+        instrumentation.runOnMainSync {
+            Settings.timeString = "5000##PREPARATION^60000#sys_def#REAL^90000#sys_def#REAL"
+            Settings.preferences.edit()
+                .remove("Interval")
+                .putInt("State", PAUSED)
+                .putInt("SessionDuration", 155000)
+                .putInt("SessionTimeLeft", 130000)
+                .putInt("CurrentTimeLeft", 40000)
+                .apply()
+            val restored = AlarmTaskManager(app)
+            assertEquals(PAUSED, restored.currentState.value)
+            assertEquals(60000, restored.curTimerDuration.value)
+            assertEquals(40000, restored.curTimerLeft.value)
+            restored.start()
+            val deadline = Settings.preferences.getLong("TimeStamp", 0)
+            assertEquals(60000, restored.onAlarmEnd(deadline)?.duration)
+            assertEquals(90000, restored.curTimerDuration.value)
+            restored.stop()
+        }
+    }
+
+    @Test
+    fun legacyDefaultBellStillResolvesAfterResourceIdsChange() {
+        val prefix = "android.resource://${app.packageName}/"
+        assertEquals(Sounds.DEFAULT_SOUND, Sounds.resolveUri("${prefix}2131820553"))
+        assertEquals(Sounds.DEFAULT_SOUND, Sounds.resolveUri("${prefix}raw/bowl1"))
+        for (uri in listOf("${prefix}raw/bell", "android.resource://other/123", "content://media/123", "")) {
+            assertEquals(uri, Sounds.resolveUri(uri))
         }
     }
 

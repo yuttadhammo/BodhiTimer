@@ -246,7 +246,7 @@ class AdvNumberPicker : AppCompatActivity() {
         if ("sys_def" == uri) {
             return getString(R.string.sys_def)
         } // Is it part of our tones?
-        val index = listOf(*customUris).indexOf(uri)
+        val index = customUris.indexOf(Sounds.normalize(uri))
         return if (index != -1) {
             customSounds[index]
         } else getString(R.string.custom_sound)

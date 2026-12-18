@@ -163,7 +163,7 @@ class SettingsFragment : PreferenceFragmentCompat(),
         val entryValues = Sounds.choices(resources)
 
         //Default value
-        if (tone!!.value == null) tone.value = Sounds.DEFAULT_SOUND
+        tone!!.value = Sounds.normalize(tone.value ?: Sounds.DEFAULT_SOUND)
         tone.setDefaultValue(Sounds.DEFAULT_SOUND)
         tone.entries = entries
         tone.entryValues = entryValues

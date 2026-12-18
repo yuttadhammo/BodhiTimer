@@ -47,6 +47,15 @@ class AlarmTaskManager(private val app: Application) {
         if (list.timers.isEmpty()) {
             list.timers.add(TimerList.Timer(Settings.lastSimpleTime.coerceAtLeast(1000), "sys_def"))
         }
+        // Older versions saved the elapsed session time indirectly, without an interval index.
+        if (state.value == PAUSED && !prefs.contains("Interval")) {
+            val total = prefs.getInt("SessionDuration", 0)
+            var elapsed = total - prefs.getInt("SessionTimeLeft", total)
+            while (index < list.timers.lastIndex && elapsed >= current.duration) {
+                elapsed -= current.duration
+                index++
+            }
+        }
         if (index !in list.timers.indices) stop() else refresh()
     }
 
