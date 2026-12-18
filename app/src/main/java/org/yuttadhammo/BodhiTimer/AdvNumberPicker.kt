@@ -29,6 +29,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import org.yuttadhammo.BodhiTimer.Const.SessionTypes
 import org.yuttadhammo.BodhiTimer.Util.Settings
+import org.yuttadhammo.BodhiTimer.Util.Sounds
 import org.yuttadhammo.BodhiTimer.Util.Themes
 import org.yuttadhammo.BodhiTimer.Util.Time.time2humanStr
 import timber.log.Timber
@@ -52,10 +53,12 @@ class AdvNumberPicker : AppCompatActivity() {
         Themes.applyTheme(this)
 
 
-        customUris = resources.getStringArray(R.array.sound_uris)
+        customUris = Sounds.choices(resources)
         customSounds = resources.getStringArray(R.array.sound_names)
-        advTimeString = Settings.advTimeString
+        advTimeString = savedInstanceState?.getString("intervals") ?: Settings.advTimeString
+        customUri = savedInstanceState?.getString("sound") ?: "sys_def"
         setContentView(R.layout.adv_number_picker)
+        Themes.applyInsets(this)
         val add = findViewById<Button>(R.id.add)
         val cancel = findViewById<Button>(R.id.cancel)
         val clear = findViewById<Button>(R.id.clear)
@@ -64,6 +67,7 @@ class AdvNumberPicker : AppCompatActivity() {
         mins = findViewById(R.id.mins)
         secs = findViewById(R.id.secs)
         uriText = findViewById(R.id.uri)
+        uriText!!.text = descriptionFromUri(customUri)
 
         hours!!.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable) {
@@ -117,10 +121,15 @@ class AdvNumberPicker : AppCompatActivity() {
                     intent.putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
                     intent.putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Tone")
                     intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, null as Uri?)
-                    this.startActivityForResult(intent, SELECT_RINGTONE)
+                    try {
+                        startActivityForResult(intent, SELECT_RINGTONE)
+                    } catch (e: ActivityNotFoundException) {
+                        customUri = "sys_def"
+                        Toast.makeText(this, R.string.no_ringtone_picker, Toast.LENGTH_SHORT).show()
+                    }
                 } else if (customUri == "file") {
                     mDialog = dialog
-                    val intent = Intent(Intent.ACTION_GET_CONTENT)
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
                     intent.type = "audio/*"
                     intent.addCategory(Intent.CATEGORY_OPENABLE)
                     try {
@@ -162,14 +171,25 @@ class AdvNumberPicker : AppCompatActivity() {
         updateDataSet()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("intervals", advTimeString)
+        outState.putString("sound", customUri)
+        super.onSaveInstanceState(outState)
+    }
+
     private fun addTimeToList() {
         val hs = hours!!.text.toString()
         val ms = mins!!.text.toString()
         val ss = secs!!.text.toString()
-        val h = if (hs.isNotEmpty()) hs.toInt() else 0
-        val m = if (ms.isNotEmpty()) ms.toInt() else 0
-        val s = if (ss.isNotEmpty()) ss.toInt() else 0
-        val time = h * 60 * 60 * 1000 + m * 60 * 1000 + s * 1000
+        val h = hs.ifEmpty { "0" }.toIntOrNull()
+        val m = ms.ifEmpty { "0" }.toIntOrNull()
+        val s = ss.ifEmpty { "0" }.toIntOrNull()
+        val time = if (h == null || m == null || s == null) 0L
+            else (h * 3600L + m * 60L + s) * 1000L
+        if (time !in 1L..Int.MAX_VALUE.toLong()) {
+            Toast.makeText(this, R.string.enter_duration, Toast.LENGTH_SHORT).show()
+            return
+        }
         advTimeString += (if (advTimeString!!.isEmpty()) "" else "^") + time + "#" + customUri + "#" + SessionTypes.REAL
         updateDataSet()
         hours!!.setText("")
@@ -201,7 +221,7 @@ class AdvNumberPicker : AppCompatActivity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val inflater = context
                 .getSystemService(LAYOUT_INFLATER_SERVICE) as LayoutInflater
-            val rowView = inflater.inflate(R.layout.adv_list_item, parent, false)
+            val rowView = convertView ?: inflater.inflate(R.layout.adv_list_item, parent, false)
             val p = values[position].split("#").toTypedArray()
             if (p[0].isNotEmpty()) {
                 val timeView = rowView.findViewById<TextView>(R.id.time)
@@ -249,16 +269,23 @@ class AdvNumberPicker : AppCompatActivity() {
             val uri: Uri?
             when (requestCode) {
                 SELECT_RINGTONE -> {
-                    uri = intent!!.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                    uri = intent?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
                     customUri = uri?.toString() ?: "sys_def"
                 }
                 SELECT_FILE -> {
                     // Get the Uri of the selected file
-                    uri = intent!!.data
+                    uri = intent?.data
+                    if (uri != null) {
+                        try {
+                            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        } catch (e: SecurityException) {
+                            Timber.w(e)
+                        }
+                    }
                     customUri = uri?.toString() ?: "sys_def"
                 }
             }
-            mDialog!!.dismiss()
+            mDialog?.dismiss()
         }
     }
 }

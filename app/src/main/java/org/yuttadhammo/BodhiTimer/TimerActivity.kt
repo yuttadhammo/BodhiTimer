@@ -7,13 +7,16 @@
 
 package org.yuttadhammo.BodhiTimer
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener
 import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
@@ -23,19 +26,21 @@ import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.edit
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.Observer
 import androidx.preference.PreferenceManager
 import org.yuttadhammo.BodhiTimer.Animation.TimerAnimation
-import org.yuttadhammo.BodhiTimer.Const.BroadcastTypes.BROADCAST_UPDATE
 import org.yuttadhammo.BodhiTimer.Const.SessionTypes
 import org.yuttadhammo.BodhiTimer.Const.TimerState.PAUSED
 import org.yuttadhammo.BodhiTimer.Const.TimerState.RUNNING
 import org.yuttadhammo.BodhiTimer.Const.TimerState.STOPPED
 import org.yuttadhammo.BodhiTimer.Models.AlarmTaskManager
 import org.yuttadhammo.BodhiTimer.Models.TimerList
-import org.yuttadhammo.BodhiTimer.Util.Notifications.createNotificationChannel
 import org.yuttadhammo.BodhiTimer.Util.Settings
 import org.yuttadhammo.BodhiTimer.Util.Themes
 import org.yuttadhammo.BodhiTimer.Util.Time
@@ -67,10 +72,16 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
     private lateinit var mTimerLabel: TextView
     private lateinit var mPreviewLabel: TextView
 
-    var mAlarmTaskManager: AlarmTaskManager? = null
+    private lateinit var manager: AlarmTaskManager
+    private val notificationsPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) manager.refreshNotification()
+    }
 
-    private var widget = false
     private var context: TimerActivity? = null
+    private var themeAtCreation = ""
+    private var imageAtCreation = ""
     private var animationIndex = 0
     private var tts: TextToSpeech? = null
     private var lastp = 0f
@@ -83,8 +94,10 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
         Timber.i("CREATE")
         super.onCreate(savedInstanceState)
         context = this
-        mAlarmTaskManager = BodhiApp.instance!!.alarmTaskManager
+        manager = (application as BodhiApp).alarmTaskManager
 
+        themeAtCreation = Settings.theme
+        imageAtCreation = if (Settings.customBmp) Settings.bmpUri else ""
         Themes.applyTheme(this)
 
         val prefs: SharedPreferences = PreferenceManager.getDefaultSharedPreferences(baseContext)
@@ -92,57 +105,55 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
         setupObservers()
         prepareUI()
 
-        createNotificationChannel(context!!)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            checkForDeepLink(intent)
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("NotificationsRequested", false) &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            prefs.edit { putBoolean("NotificationsRequested", true) }
+            notificationsPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         checkForDeepLink(intent)
     }
 
-    private fun checkForDeepLink(intent: Intent?) {
-        val data: Uri = intent?.data ?: return
+    private fun checkForDeepLink(intent: Intent) {
+        val data = intent.data ?: return
+        if (intent.action != Intent.ACTION_VIEW || data.scheme != "bodhi" || data.host != "timer") return
+        val times = data.getQueryParameter("times") ?: return
+        startAdvancedAlarm(TimerList.fromSeconds(times))
+    }
 
-        val paramNames = data.queryParameterNames
-
-        if (paramNames.contains("times")) {
-            val tL = TimerList()
-
-            var notificationUri = Settings.notificationUri
-
-            when (notificationUri) {
-                "system" -> notificationUri = Settings.systemUri
-                "file" -> notificationUri = Settings.fileUri
+    private fun startSelected() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canSchedule()) {
+            Toast.makeText(this, R.string.alarm_permission_required, Toast.LENGTH_LONG).show()
+            val request = Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.fromParts("package", packageName, null))
+            try {
+                startActivity(request)
+            } catch (e: ActivityNotFoundException) {
+                Timber.w(e)
             }
-
-            for (timeStr in data.getQueryParameter("times")!!.split(",").toTypedArray()) {
-                var time = 0
-                try {
-                    time = Integer.parseInt(timeStr)
-                } catch (e: NumberFormatException) {
-                    Timber.e("Invalid number format provided: $timeStr", e)
-                }
-
-                if (time > 0) {
-                    tL.timers.add(TimerList.Timer(time * 1000, notificationUri, SessionTypes.REAL))
-                }
-            }
-
-            if (tL.timers.size > 0) {
-                mAlarmTaskManager?.startAlarms(tL)
-            }
+            return
         }
+        manager.start()
     }
 
     private fun prepareUI() {
         setContentView(R.layout.main)
+        Themes.applyInsets(this)
         mStopButton = findViewById(R.id.stopButton)
         mStopButton.setOnClickListener(this)
         mSetButton = findViewById(R.id.setButton)
         mSetButton.setOnClickListener(this)
         mSetButton.setOnLongClickListener {
             if (Settings.switchTimeMode) showNumberPicker() else startVoiceRecognitionActivity()
-            false
+            true
         }
         mPauseButton = findViewById(R.id.pauseButton)
         mPauseButton.setOnClickListener(this)
@@ -163,24 +174,24 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
         val timeLeftObserver = Observer { timeLeft: Int ->
             updateInterfaceWithTime(
                 timeLeft,
-                mAlarmTaskManager!!.curTimerDurationVal
+                manager.curTimerDuration.value!!
             )
         }
 
         val durationObserver = Observer { duration: Int ->
             updateInterfaceWithTime(
-                mAlarmTaskManager!!.curTimerLeftVal, duration
+                manager.curTimerLeft.value!!, duration
             )
         }
 
         val stateObserver = Observer { newState: Int -> hasEnteredState(newState) }
 
         // Observe the LiveData, passing in this activity as the LifecycleOwner and the observer.
-        mAlarmTaskManager!!.getTimerText().observe(this, timerLabelObserver)
-        mAlarmTaskManager!!.getPreviewText().observe(this, previewLabelObserver)
-        mAlarmTaskManager!!.curTimerDuration.observe(this, durationObserver)
-        mAlarmTaskManager!!.curTimerLeft.observe(this, timeLeftObserver)
-        mAlarmTaskManager!!.currentState.observe(this, stateObserver)
+        manager.getTimerText().observe(this, timerLabelObserver)
+        manager.getPreviewText().observe(this, previewLabelObserver)
+        manager.curTimerDuration.observe(this, durationObserver)
+        manager.curTimerLeft.observe(this, timeLeftObserver)
+        manager.currentState.observe(this, stateObserver)
     }
 
     /**
@@ -188,24 +199,21 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
      */
     public override fun onResume() {
         super.onResume()
-        Timber.i("RESUME")
-        volumeControlStream = AudioManager.STREAM_MUSIC
-        mAlarmTaskManager!!.appIsPaused = false
-        if (intent.hasExtra("set")) {
-            Timber.d("Create From Widget")
-            widget = true
-            intent.removeExtra("set")
+        if (themeAtCreation != Settings.theme ||
+            imageAtCreation != (if (Settings.customBmp) Settings.bmpUri else "")) {
+            recreate()
+            return
         }
+        Timber.i("RESUME")
+        volumeControlStream = AudioManager.STREAM_ALARM
+        manager.setVisible(true)
+        val openPicker = intent.getBooleanExtra("set", false)
+        intent.removeExtra("set")
         animationIndex = Settings.drawingIndex
         setupUI()
-        if (mAlarmTaskManager!!.currentState.value == STOPPED) {
-            if (widget) {
-                if (Settings.switchTimeMode
-                ) startVoiceRecognitionActivity() else showNumberPicker()
-                return
-            }
+        if (manager.currentState.value == STOPPED && openPicker) {
+            if (Settings.switchTimeMode) startVoiceRecognitionActivity() else showNumberPicker()
         }
-        widget = false
     }
 
     /**
@@ -214,24 +222,16 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
     public override fun onPause() {
         super.onPause()
         Timber.i("PAUSE")
-        mAlarmTaskManager!!.appIsPaused = true // tell gui timer to stop
-        sendBroadcast(Intent(BROADCAST_UPDATE)) // tell widgets to update
-    }
-
-    override fun onStop() {
-        // When our activity is stopped ensure we also stop the connection to the service
-        // this stops us leaking our activity into the system *bad*
-        Timber.d("STOPPED")
-        super.onStop()
+        manager.setVisible(false)
     }
 
     public override fun onDestroy() {
+        Settings.preferences.unregisterOnSharedPreferenceChangeListener(this)
         Timber.d("DESTROY")
         // Close the Text to Speech Library
         if (tts != null) {
             tts!!.stop()
             tts!!.shutdown()
-            Timber.d("TTSService Destroyed")
         }
         super.onDestroy()
     }
@@ -244,31 +244,27 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
         }
 
         mTimerLabel.isVisible = !Settings.hideTime
+        mPreviewLabel.isVisible = !Settings.hideTime
 
         Timber.i("Configuring animation")
         mTimerAnimation.configure()
 
         updateFontColor(0F)
 
-        setLowProfile()
         if (Settings.wakeLock) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        if (Settings.fullscreen) {
-            window.setFlags(
-                WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                WindowManager.LayoutParams.FLAG_FULLSCREEN
-            )
         } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        if (Settings.fullscreen) bars.hide(WindowInsetsCompat.Type.statusBars())
+        else bars.show(WindowInsetsCompat.Type.statusBars())
     }
 
     /**
      * {@inheritDoc}
      */
     override fun onClick(v: View) {
-        setLowProfile()
         when (v.id) {
             R.id.setButton -> {
                 Timber.i("Timer", "set button clicked")
@@ -277,19 +273,13 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
             }
             R.id.prefButton -> {
                 Timber.i("Timer", "pref button clicked")
-                widget = false
                 startActivity(Intent(this, SettingsActivity::class.java))
             }
-            R.id.pauseButton -> when (mAlarmTaskManager!!.currentState.value) {
-                RUNNING -> mAlarmTaskManager!!.timerPause()
-                PAUSED -> mAlarmTaskManager!!.timerUnPause()
-                STOPPED ->                         // We are stopped and want to restore the last used timers.
-                    mAlarmTaskManager!!.startAlarms(mAlarmTaskManager!!.retrieveTimerList())
+            R.id.pauseButton -> when (manager.currentState.value) {
+                RUNNING -> manager.timerPause()
+                PAUSED, STOPPED -> startSelected()
             }
-            R.id.stopButton -> {
-                mAlarmTaskManager!!.stopAlarmsAndTicker()
-                mAlarmTaskManager!!.loadLastTimers()
-            }
+            R.id.stopButton -> manager.stop()
         }
     }
 
@@ -299,14 +289,6 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
             return true
         }
         return super.onKeyDown(keycode, e)
-    }
-
-    private fun setLowProfile() {
-        val rootView = window.decorView
-        if (Settings.fullscreen)
-            rootView.systemUiVisibility = View.SYSTEM_UI_FLAG_LOW_PROFILE
-        else
-            rootView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
     }
 
     private fun showNumberPicker() {
@@ -358,17 +340,9 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
         }
     }
 
-    private fun startSimpleAlarm(numbers: IntArray?, startAll: Boolean) {
-        startSimpleAlarm(msFromArray(numbers!!), startAll)
-    }
-
     private fun startSimpleAlarm(time: Int, startAll: Boolean) {
-        val tL = createSimpleTimerList(time)
-        mAlarmTaskManager!!.saveTimerList(tL)
-        mAlarmTaskManager!!.addAlarms(tL, 0)
-        if (startAll) {
-            mAlarmTaskManager!!.startAll()
-        }
+        manager.select(createSimpleTimerList(time))
+        if (startAll) startSelected()
     }
 
     private fun createSimpleTimerList(time: Int): TimerList {
@@ -385,58 +359,39 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
             tL.timers.add(TimerList.Timer(prepTime, preUriString, SessionTypes.PREPARATION))
         }
 
-        var notificationUri = Settings.notificationUri
-
-        when (notificationUri) {
-            "system" -> notificationUri = Settings.systemUri
-            "file" -> notificationUri = Settings.fileUri
-        }
-
-        // Add main timer
-        tL.timers.add(TimerList.Timer(time, notificationUri, SessionTypes.REAL))
-
+        tL.timers.add(TimerList.Timer(time, "sys_def"))
         return tL
     }
 
-    private fun startAdvancedAlarm(advTimeString: String) {
-        val list = TimerList(advTimeString)
-        Timber.v("advString: $advTimeString")
-        Timber.v("advString2: " + list.string)
-        mAlarmTaskManager!!.startAlarms(list)
+    private fun startAdvancedAlarm(list: TimerList) {
+        if (list.timers.isEmpty()) return
+        Settings.lastWasSimple = false
+        manager.select(list)
+        startSelected()
     }
 
-    /**
-     * Callback for the number picker dialog
-     */
     private fun onNumbersPicked(numbers: IntArray?) {
-        if (numbers == null) {
-            widget = false
-            return
-        }
-
-        mAlarmTaskManager!!.stopAlarmsAndTicker()
-
-        // advanced timer - 0 will be -1
+        if (numbers == null) return
         if (numbers[0] == -1) {
-            val advTimeString = Settings.advTimeString
-
-            // Overwrite the current timeString
-            Settings.timeString = advTimeString
-            if (advTimeString.isEmpty()) {
-                widget = false
+            startAdvancedAlarm(TimerList(Settings.advTimeString))
+        } else {
+            val time = msFromArray(numbers)
+            if (time <= 0) {
+                Toast.makeText(this, R.string.enter_duration, Toast.LENGTH_SHORT).show()
                 return
             }
+            Settings.lastSimpleTime = time
             Settings.lastWasSimple = true
-            startAdvancedAlarm(advTimeString)
-        } else {
-            Timber.v("Saving simple time: " + msFromArray(numbers))
-            Settings.lastSimpleTime = msFromArray(numbers)
-            Settings.lastWasSimple = true
-            startSimpleAlarm(numbers, true)
+            startSimpleAlarm(time, true)
         }
     }
 
     private fun hasEnteredState(newState: Int) {
+        mPauseButton.contentDescription = getString(when (newState) {
+            RUNNING -> R.string.pause
+            PAUSED -> R.string.resume_timer
+            else -> R.string.start_timer
+        })
         when (newState) {
             RUNNING -> {
                 mSetButton.visibility = View.GONE
@@ -470,32 +425,17 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
     /**
      * Update visual components if preferences have changed
      */
-    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String) {
-        // Case PreSystemUri
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String?) {
         when (key) {
-            "WakeLock" -> {
-                if (Settings.wakeLock)
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                )
-                val lastTime = Settings.lastSimpleTime
-                if (mAlarmTaskManager!!.currentState.value == STOPPED && Settings.lastWasSimple
-                ) {
-                    startSimpleAlarm(lastTime, false)
-                }
-            }
-            "PreSoundUri", "PreSystemUri", "SoundUri", "NotificationUri", "preparationTime" -> {
-                val lastTime = Settings.lastSimpleTime
-                if (mAlarmTaskManager!!.currentState.value == STOPPED && Settings.lastWasSimple
-                ) {
-                    startSimpleAlarm(lastTime, false)
+            "PreSoundUri", "PreSystemUri", "PreFileUri", "preparationTime" -> {
+                if (manager.currentState.value == STOPPED && Settings.lastWasSimple) {
+                    startSimpleAlarm(Settings.lastSimpleTime, false)
                 }
             }
         }
     }
 
     private val VOICE_RECOGNITION_REQUEST_CODE = 1234
-    private val NUMBER_PICK_REQUEST_CODE = 5678
 
     /**
      * Fire an intent to start the speech recognition activity.
@@ -536,25 +476,17 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         Timber.v("Got result")
-        if (requestCode == NUMBER_PICK_REQUEST_CODE && resultCode == RESULT_OK) {
-            val values = data!!.getIntArrayExtra("times")
-            onNumbersPicked(values)
-            if (widget) {
-                finish()
-            }
-        } else if (requestCode == VOICE_RECOGNITION_REQUEST_CODE && resultCode == RESULT_OK) {
-            // Fill the list view with the strings the recognizer thought it could have heard
+        if (requestCode == VOICE_RECOGNITION_REQUEST_CODE && resultCode == RESULT_OK && data != null) {
             onVoiceSpoken(data)
         }
-        widget = false
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    private fun onVoiceSpoken(data: Intent?) {
-        val matches = data!!.getStringArrayListExtra(
+    private fun onVoiceSpoken(data: Intent) {
+        val matches = data.getStringArrayListExtra(
             RecognizerIntent.EXTRA_RESULTS
         )
-        for (match in matches!!) {
+        for (match in matches.orEmpty()) {
             val match = match.lowercase(Locale.getDefault())
             Timber.d("Got speech: $match")
 
@@ -593,41 +525,30 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
             ),
             Toast.LENGTH_SHORT
         ).show()
-        if (Settings.speakTime) {
-            Timber.d("Speaking time")
-            tts!!.speak(
-                String.format(
-                    getString(R.string.speech_recognized), time2humanStr(
-                        context!!, speechTime
-                    )
-                ), TextToSpeech.QUEUE_ADD, null
-            )
-        }
+        speakConfirmation(getString(R.string.speech_recognized, time2humanStr(this, speechTime)))
         onNumbersPicked(values)
     }
 
     private fun handleSpeechList(match: String) {
         val complexTime = str2complexTimeString(this, match)
         if (complexTime.isNotEmpty()) {
-            Settings.timeString = complexTime
-            if (Settings.speakTime) {
-                tts = TextToSpeech(this) { status: Int ->
-                    if (status == TextToSpeech.SUCCESS) {
-                        tts!!.speak(
-                            getString(R.string.adv_speech_recognized),
-                            TextToSpeech.QUEUE_ADD,
-                            null
-                        )
-                    } else Timber.tag("error").e("Initialization failed!")
-                }
-            }
+            speakConfirmation(getString(R.string.adv_speech_recognized))
             Toast.makeText(
                 this,
                 getString(R.string.adv_speech_recognized),
                 Toast.LENGTH_SHORT
             ).show()
-            val values = intArrayOf(-1, -1, -1)
-            onNumbersPicked(values)
+            startAdvancedAlarm(TimerList(complexTime))
+        }
+    }
+
+    private fun speakConfirmation(text: String) {
+        if (!Settings.speakTime) return
+        tts?.shutdown()
+        tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "timer")
+            }
         }
     }
 }

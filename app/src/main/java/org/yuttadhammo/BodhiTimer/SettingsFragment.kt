@@ -28,10 +28,9 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
 import org.yuttadhammo.BodhiTimer.Util.Settings
-import org.yuttadhammo.BodhiTimer.Util.Themes
+import org.yuttadhammo.BodhiTimer.Util.Sounds
 import timber.log.Timber
 import java.io.IOException
-import kotlin.math.ln
 
 const val SELECT_RINGTONE = 0
 const val SELECT_FILE = 1
@@ -121,6 +120,7 @@ class SettingsFragment : PreferenceFragmentCompat(),
         // Animation Style
         val indexPref = findPreference<Preference>("DrawingIndex")
         val dIndex = Settings.drawingIndex
+        customImage.isEnabled = dIndex == 0
         if (dIndex == 0) {
             indexPref!!.summary = getString(R.string.is_bitmap)
         } else {
@@ -160,11 +160,11 @@ class SettingsFragment : PreferenceFragmentCompat(),
         prePlay = preferenceScreen!!.findPreference("playPreSound")
 
         val entries = resources.getStringArray(R.array.sound_names)
-        val entryValues = resources.getStringArray(R.array.sound_uris)
+        val entryValues = Sounds.choices(resources)
 
         //Default value
-        if (tone!!.value == null) tone.value = entryValues[1]
-        tone.setDefaultValue(entryValues[1])
+        if (tone!!.value == null) tone.value = Sounds.DEFAULT_SOUND
+        tone.setDefaultValue(Sounds.DEFAULT_SOUND)
         tone.entries = entries
         tone.entryValues = entryValues
 
@@ -196,13 +196,7 @@ class SettingsFragment : PreferenceFragmentCompat(),
     }
 
     private fun selectTone(newValue: Any, ringtoneActivity: Int, fileActivity: Int) {
-        if (player!!.isPlaying) {
-            play!!.title = mContext!!.getString(R.string.play_sound)
-            play!!.summary = mContext!!.getString(R.string.play_sound_desc)
-            prePlay!!.title = mContext!!.getString(R.string.play_pre_sound)
-            prePlay!!.summary = mContext!!.getString(R.string.play_pre_sound_desc)
-            player!!.stop()
-        }
+        stopPreview()
         if (newValue.toString() == "system") {
             val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
             intent.putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
@@ -211,6 +205,7 @@ class SettingsFragment : PreferenceFragmentCompat(),
             try {
                 requireActivity().startActivityForResult(intent, ringtoneActivity)
             } catch (ignored: ActivityNotFoundException) {
+                Toast.makeText(activity, R.string.no_ringtone_picker, Toast.LENGTH_SHORT).show()
             }
         } else if (newValue.toString() == "file") {
             val uri = Uri.parse("content://com.android.externalstorage.documents/music/")
@@ -227,48 +222,54 @@ class SettingsFragment : PreferenceFragmentCompat(),
         }
     }
 
-    private fun prePlayTone(toneUri: String?, preference: Preference) {
-        var uri = toneUri
-        val isPre = preference.key == "playPreSound"
-        if (player!!.isPlaying) {
-            player!!.stop()
-            play!!.title = mContext!!.getString(R.string.play_sound)
-            play!!.summary = mContext!!.getString(R.string.play_sound_desc)
-            prePlay!!.title = mContext!!.getString(R.string.play_pre_sound)
-            prePlay!!.summary = mContext!!.getString(R.string.play_pre_sound_desc)
-            return
-        }
+    private fun stopPreview() {
+        player?.reset()
+        play?.setTitle(R.string.play_sound)
+        play?.setSummary(R.string.play_sound_desc)
+        prePlay?.setTitle(R.string.play_pre_sound)
+        prePlay?.setSummary(R.string.play_pre_sound_desc)
+    }
+
+    private fun prePlayTone(toneUri: String, preference: Preference) {
+        val preview = player ?: return
+        val playing = preview.isPlaying
+        stopPreview()
+        if (playing) return
+        val uri = if (preference == prePlay) {
+            when (toneUri) {
+                "system" -> Settings.preSystemUri
+                "file" -> Settings.preFileUri
+                else -> toneUri
+            }
+        } else Sounds.resolveUri(toneUri)
+        if (uri.isEmpty()) return
         try {
-            if (isPre && uri == "system") uri = prefs!!.getString(
-                "PreSystemUri",
-                ""
-            ) else if (!isPre && uri == "system") uri =
-                prefs!!.getString("SystemUri", "") else if (isPre && uri == "file") uri =
-                prefs!!.getString("PreFileUri", "") else if (!isPre && uri == "file") uri =
-                prefs!!.getString("FileUri", "")
-            if (uri == "") return
-            Timber.v("Playing Uri: $uri")
-            player!!.reset()
-            val currVolume = prefs!!.getInt("tone_volume", 0)
-            if (currVolume != 0) {
-                val log1 = (ln((100 - currVolume).toDouble()) / ln(100.0)).toFloat()
-                player!!.setVolume(1 - log1, 1 - log1)
+            preview.setAudioAttributes(Sounds.attributes)
+            val gain = Sounds.volumeGain(Settings.toneVolume)
+            preview.setVolume(gain, gain)
+            preview.setDataSource(requireContext(), Uri.parse(uri))
+            preview.setOnCompletionListener { stopPreview() }
+            preview.setOnErrorListener { _, _, _ ->
+                stopPreview()
+                true
             }
-            player!!.setDataSource(mContext!!, Uri.parse(uri))
-            player!!.prepare()
-            player!!.isLooping = false
-            player!!.setOnCompletionListener { mp: MediaPlayer ->
-                preference.title = mContext!!.getString(R.string.play_sound)
-                preference.summary = mContext!!.getString(R.string.play_sound_desc)
-                Timber.v("Resetting media player...")
-                mp.reset()
-            }
-            player!!.start()
-            preference.title = mContext!!.getString(R.string.playing_sound)
-            preference.summary = mContext!!.getString(R.string.playing_sound_desc)
+            preview.setOnPreparedListener { it.start() }
+            preview.prepareAsync()
+            preference.setTitle(R.string.playing_sound)
+            preference.setSummary(R.string.playing_sound_desc)
         } catch (e: IOException) {
-            Timber.e("Failed to play uri: $uri", e)
+            Timber.w(e)
+            stopPreview()
+        } catch (e: SecurityException) {
+            Timber.w(e)
+            stopPreview()
         }
+    }
+
+    override fun onDestroyView() {
+        player?.release()
+        player = null
+        super.onDestroyView()
     }
 
     override fun onResume() {
@@ -278,12 +279,14 @@ class SettingsFragment : PreferenceFragmentCompat(),
 
     override fun onPause() {
         super.onPause()
+        stopPreview()
         prefs!!.unregisterOnSharedPreferenceChangeListener(this)
     }
 
-    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String) {
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String?) {
+        if (key == null) return
         if (key == context?.getString(R.string.setting_key_theme)) {
-            Themes.applyTheme(activity)
+            activity?.recreate()
         }
         updatePreferenceSummaries(key)
 

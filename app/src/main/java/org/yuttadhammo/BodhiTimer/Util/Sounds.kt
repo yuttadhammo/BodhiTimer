@@ -1,101 +1,45 @@
 package org.yuttadhammo.BodhiTimer.Util
 
-import android.content.Context
-import android.media.MediaPlayer
-import android.net.Uri
-import android.os.PowerManager
-import androidx.preference.PreferenceManager
+import android.content.res.Resources
+import android.media.AudioAttributes
 import org.yuttadhammo.BodhiTimer.R
-import timber.log.Timber
+import org.yuttadhammo.BodhiTimer.BuildConfig
 import kotlin.math.ln
 
+object Sounds {
+    const val DEFAULT_SOUND = "android.resource://${BuildConfig.APPLICATION_ID}/raw/bowl_low"
 
-class Sounds(private val mContext: Context) {
-
-    private val flags: Int = PowerManager.PARTIAL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP
-
-    private fun play(mUri: Uri, volume: Int): MediaPlayer? {
-
+    // Persist resource names, not numeric IDs that can change between builds.
+    fun choices(resources: Resources): Array<String> {
+        val entries = resources.obtainTypedArray(R.array.sound_uris)
         try {
-            val mediaPlayer = MediaPlayer()
-
-            mediaPlayer.setDataSource(mContext, mUri)
-            mediaPlayer.prepare()
-
-            //Timber.v("Volume: " + volume)
-            if (volume != 0) {
-                val log1 = (ln((100 - volume).toDouble()) / ln(100.0)).toFloat()
-                mediaPlayer.setVolume(1 - log1, 1 - log1)
-                //Timber.v("Volume: " + (1 -log1))
+            return Array(entries.length()) { i ->
+                val rawId = entries.getResourceId(i, 0)
+                if (rawId == 0) entries.getString(i).orEmpty()
+                else "android.resource://${BuildConfig.APPLICATION_ID}/raw/${resources.getResourceEntryName(rawId)}"
             }
-
-
-            mediaPlayer.isLooping = false
-
-            mediaPlayer.setOnCompletionListener { mp ->
-                Timber.v("Resetting media player...")
-                mp.reset()
-                mp.release()
-            }
-
-            mediaPlayer.setOnErrorListener { _, what, extra ->
-                Timber.e("what:" + what + " extra:" + extra)
-                true
-            }
-
-            mediaPlayer.setOnInfoListener { _, what, extra ->
-                Timber.e("what:" + what + " extra:" + extra)
-                true
-            }
-
-            mediaPlayer.setWakeMode(mContext, flags)
-            mediaPlayer.start()
-
-            Timber.v("Playing sound")
-
-            return mediaPlayer
-        } catch (e: Exception) {
-            Timber.w("Problem playing sound, uri: $mUri")
-            e.printStackTrace()
-            //throw (e)
-        }
-
-        return null
-    }
-
-
-    fun play(mUri: String, volume: Int): MediaPlayer? {
-        val uri = resolveUri(mUri, mContext)
-
-        if (uri != "") {
-            return play(Uri.parse(uri), volume)
-        }
-
-        return null
-    }
-
-    companion object {
-        const val DEFAULT_SOUND = "android.resource://org.yuttadhammo.BodhiTimer/${R.raw.bowl1}"
-
-        fun resolveUri(mUri: String, mContext: Context): String {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(mContext)
-            var result = ""
-
-            result = mUri
-
-            if (result == "sys_def") {
-                result = prefs.getString("NotificationUri", "").toString()
-            }
-
-            when (result) {
-                "system" -> result = prefs.getString("SystemUri", "")!!
-                "file" -> result = prefs.getString("FileUri", "")!!
-            }
-
-            return result
-
+        } finally {
+            entries.recycle()
         }
     }
 
+    val attributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
 
+    fun volumeGain(volume: Int): Float = when {
+        volume <= 0 -> 0f
+        volume >= 100 -> 1f
+        else -> (1 - ln((100 - volume).toDouble()) / ln(100.0)).toFloat()
+    }
+
+    fun resolveUri(value: String): String {
+        val uri = if (value == "sys_def") Settings.notificationUri else value
+        return when (uri) {
+            "system" -> Settings.systemUri
+            "file" -> Settings.fileUri
+            else -> uri
+        }
+    }
 }

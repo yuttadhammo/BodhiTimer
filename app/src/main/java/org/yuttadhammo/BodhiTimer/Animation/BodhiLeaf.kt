@@ -26,7 +26,6 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import org.yuttadhammo.BodhiTimer.Animation.TimerAnimation.TimerDrawing
 import org.yuttadhammo.BodhiTimer.R
 import org.yuttadhammo.BodhiTimer.Util.Settings
@@ -35,7 +34,7 @@ import java.io.IOException
 
 
 internal class BodhiLeaf(context: Context) : TimerDrawing {
-    private var mBitmap: Bitmap? = null
+    private val mBitmap: Bitmap
     private val mWidth: Int
     private val mHeight: Int
     private val mProgressPaint: Paint = Paint()
@@ -46,29 +45,36 @@ internal class BodhiLeaf(context: Context) : TimerDrawing {
         mProgressPaint.alpha = 255
         mProgressPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
 
-        // Get custom bitmap
-        mBitmap = if (!Settings.customBmp || Settings.bmpUri.isEmpty()) {
-            isCustom = false
-            BitmapFactory.decodeResource(context.resources, R.drawable.leaf)
-        } else {
-            isCustom = true
-            val bmpUrl = Settings.bmpUri
-            val selectedImage = Uri.parse(bmpUrl)
-            val resolver = context.contentResolver
-            val readOnlyMode = "r"
-            var file: ParcelFileDescriptor? = null
-            try {
-                file = resolver.openFileDescriptor(selectedImage, readOnlyMode)
-                BitmapFactory.decodeFileDescriptor(file?.fileDescriptor)
-            } catch (e: IOException) {
-                Timber.e(e)
-                BitmapFactory.decodeResource(context.resources, R.drawable.leaf)
-            } finally {
-                file?.close()
+        val custom = if (Settings.customBmp && Settings.bmpUri.isNotBlank()) {
+            loadImage(context, Uri.parse(Settings.bmpUri))
+        } else null
+        isCustom = custom != null
+        mBitmap = custom ?: BitmapFactory.decodeResource(context.resources, R.drawable.leaf)
+        mHeight = mBitmap.height
+        mWidth = mBitmap.width
+    }
+
+    private fun loadImage(context: Context, uri: Uri): Bitmap? {
+        // A document may disappear or its grant may be revoked between app launches.
+        val resolver = context.contentResolver
+        return try {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            if (options.outWidth <= 0 || options.outHeight <= 0) return null
+            options.inJustDecodeBounds = false
+            options.inSampleSize = 1
+            val maxSide = maxOf(options.outWidth, options.outHeight)
+            while (maxSide / options.inSampleSize > 2048) {
+                options.inSampleSize *= 2
             }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        } catch (e: IOException) {
+            Timber.w(e)
+            null
+        } catch (e: SecurityException) {
+            Timber.w(e)
+            null
         }
-        mHeight = mBitmap!!.height
-        mWidth = mBitmap!!.width
     }
 
     /**
@@ -83,7 +89,7 @@ internal class BodhiLeaf(context: Context) : TimerDrawing {
         val h = canvas.clipBounds.height()
         val rs = Rect(0, 0, mWidth, mHeight)
         val rd: Rect
-        if (mHeight / mWidth > h / w) { // image skinnier than canvas
+        if (mHeight.toLong() * w > h.toLong() * mWidth) { // image skinnier than canvas
             val nWidth = (mWidth * (h.toFloat() / mHeight.toFloat())).toInt()
             val shift = (w - nWidth) / 2
             rd = Rect(shift, 0, nWidth + shift, h)
@@ -99,7 +105,7 @@ internal class BodhiLeaf(context: Context) : TimerDrawing {
         val alpha = (255 - 255 * p).toInt()
         val color = Paint()
         color.alpha = alpha
-        canvas.drawBitmap(mBitmap!!, rs, rd, color)
+        canvas.drawBitmap(mBitmap, rs, rd, color)
         canvas.restore()
     }
 

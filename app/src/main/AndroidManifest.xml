@@ -3,12 +3,20 @@
     android:versionCode="98"
     android:versionName="6.3.0">
 
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <supports-screens
         android:anyDensity="true"
@@ -26,13 +34,8 @@
         android:label="@string/app_name">
         <service
             android:name=".Service.SoundService"
-            android:enabled="true"
             android:exported="false"
-            android:process=":SoundService">
-            <intent-filter>
-                <action android:name="org.yuttadhammo.BodhiTimer.ACTION_PLAY" />
-            </intent-filter>
-        </service>
+            android:foregroundServiceType="mediaPlayback" />
 
         <activity
             android:name=".SettingsActivity"
@@ -64,13 +67,9 @@
 
         <receiver
             android:name=".Widget.BodhiAppWidgetProvider"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="org.yuttadhammo.BodhiTimer.ACTION_CLOCK_UPDATE" />
-                <action android:name="org.yuttadhammo.BodhiTimer.ACTION_CLOCK_CANCEL" />
-                <action android:name="android.intent.action.TIME_CHANGED" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
 
             <meta-data
@@ -78,10 +77,6 @@
                 android:resource="@xml/bodhi_appwidget_info" />
         </receiver>
 
-
-        <receiver android:name=".Service.TimerReceiver" />
-
-        <service android:name=".Service.TTSService" />
+        <receiver android:name=".Service.TimerReceiver" android:exported="false" />
     </application>
-
 </manifest>

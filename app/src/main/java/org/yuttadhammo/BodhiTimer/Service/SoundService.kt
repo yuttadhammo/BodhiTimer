@@ -1,130 +1,68 @@
 package org.yuttadhammo.BodhiTimer.Service
 
 import android.app.Service
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.media.MediaPlayer
-import android.os.Binder
+import android.net.Uri
 import android.os.IBinder
-import org.yuttadhammo.BodhiTimer.Const.BroadcastTypes
-import org.yuttadhammo.BodhiTimer.Const.BroadcastTypes.BROADCAST_PLAY
-import org.yuttadhammo.BodhiTimer.Util.Notifications.getServiceNotification
+import android.os.PowerManager
+import org.yuttadhammo.BodhiTimer.Util.Notifications
 import org.yuttadhammo.BodhiTimer.Util.Settings
 import org.yuttadhammo.BodhiTimer.Util.Sounds
 import timber.log.Timber
-import java.lang.ref.WeakReference
+import java.io.IOException
 
+/** Runs only while a bell is preparing or playing. Short intervals may overlap. */
 class SoundService : Service() {
-
-    private var lastMediaPlayer: MediaPlayer? = null
-    private var stop: Boolean = false
-    private var lastStamp: Long = 0L
-    private var active: Int = 0
-
-    private lateinit var soundManager: Sounds
-
-    // Create the instance on the service.
-    private val binder = LocalBinder()
-
-    override fun onCreate() {
-        super.onCreate()
-        startForeground(1312, getServiceNotification(this))
-        Timber.v("here")
-    }
+    private val players = mutableSetOf<MediaPlayer>()
+    private var latestStartId = 0
 
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
-        startForeground(1312, getServiceNotification(this))
-
-        soundManager = Sounds(applicationContext)
-
-        val action = intent.action
-
-        if (BROADCAST_PLAY == action) {
-            Timber.v("Received Play Start")
-            playIntent(intent)
+        startForeground(1312, Notifications.getServiceNotification(this))
+        latestStartId = startId
+        val duration = intent.getIntExtra("duration", 0)
+        val player = MediaPlayer()
+        players.add(player)
+        fun failed() {
+            finish(player)
+            Notifications.show(this, duration)
         }
 
-        val filter = IntentFilter()
-        filter.addAction(BroadcastTypes.BROADCAST_END)
-        registerReceiver(alarmEndReceiver, filter)
-
-        val filter2 = IntentFilter()
-        filter2.addAction(BroadcastTypes.BROADCAST_STOP)
-        registerReceiver(stopReceiver, filter2)
-
+        try {
+            player.setAudioAttributes(Sounds.attributes)
+            player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
+            player.setOnCompletionListener(::finish)
+            player.setOnErrorListener { _, what, extra ->
+                Timber.w("Bell playback failed: %d, %d", what, extra)
+                failed()
+                true
+            }
+            player.setOnPreparedListener { it.start() }
+            val gain = Sounds.volumeGain(Settings.toneVolume)
+            player.setVolume(gain, gain)
+            player.setDataSource(this, Uri.parse(intent.getStringExtra("uri")!!))
+            player.prepareAsync()
+        } catch (e: IOException) {
+            Timber.w(e)
+            failed()
+        } catch (e: RuntimeException) {
+            // A document provider may have revoked access to a custom sound.
+            Timber.w(e)
+            failed()
+        }
         return START_NOT_STICKY
     }
 
-    fun playIntent(intent: Intent) {
-        val volume = Settings.toneVolume
-        val stamp = intent.getLongExtra("stamp", 0L)
-        val uri = intent.getStringExtra("uri")
-
-        if (uri != null && stamp != lastStamp) {
-            lastStamp = stamp
-            active++
-
-            lastMediaPlayer = soundManager.play(uri, volume)
-
-            lastMediaPlayer?.setOnCompletionListener { mp ->
-                Timber.v("Resetting media player...")
-                mp.reset()
-                mp.release()
-                active--
-
-                if (stop && active < 1) {
-                    Timber.v("Stopping service")
-                    stopSelf()
-                }
-            }
-
-        } else {
-            Timber.v("Skipping play")
-        }
+    private fun finish(player: MediaPlayer) {
+        if (players.remove(player)) player.release()
+        if (players.isEmpty()) stopSelfResult(latestStartId)
     }
 
-    override fun onBind(intent: Intent): IBinder {
-        binder.onBind(this)
-        return binder
-    }
+    override fun onBind(intent: Intent): IBinder? = null
 
     override fun onDestroy() {
+        players.forEach { it.release() }
+        players.clear()
         super.onDestroy()
-        unregisterReceiver(alarmEndReceiver)
-        unregisterReceiver(stopReceiver)
-    }
-
-    private val alarmEndReceiver: BroadcastReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            Timber.v("Received Broadcast")
-            playIntent(intent)
-        }
-    }
-
-    private val stopReceiver: BroadcastReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            Timber.e("Received Stop Broadcast, active = $active")
-
-            if (active == 0) {
-                Timber.v("Stopping service")
-                stopSelf()
-            }
-            stop = true
-        }
-    }
-
-    class LocalBinder : Binder() {
-        private var weakService: WeakReference<SoundService>? = null
-
-        // Inject service instance to weak reference.
-        fun onBind(service: SoundService) {
-            weakService = WeakReference(service)
-        }
-
-        fun getService(): SoundService? {
-            return weakService?.get()
-        }
     }
 }
