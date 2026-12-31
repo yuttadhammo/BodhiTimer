@@ -177,7 +177,8 @@ open class SlidingPickerDialog(context: Context) : Dialog(context), View.OnClick
      * @return
      */
     override fun onLongClick(v: View): Boolean {
-        val str = getStringFromUI()
+        val selectedTime = getStringFromUI()
+        val str = if (selectedTime == "00:00:00") "" else selectedTime
 
         return when (v.id) {
             R.id.btn1 -> {
@@ -218,28 +219,25 @@ open class SlidingPickerDialog(context: Context) : Dialog(context), View.OnClick
         return "$h:$m:$s"
     }
 
-    private fun setPreset(v: View, i: Int, s: String) {
-        var s: String? = s
-        var t = s
-        if (s == "00:00:00") {
-            s = null
-            t = when (i) {
+    private fun setPreset(v: View, i: Int, time: String) {
+        val button = v as TextView
+        val label = time.ifEmpty {
+            when (i) {
                 1 -> context.getString(R.string.pre1)
                 2 -> context.getString(R.string.pre2)
                 3 -> context.getString(R.string.pre3)
                 else -> context.getString(R.string.pre4)
             }
         }
-        if (s == null && (v as TextView).text == t) {
+        if (time.isEmpty() && button.text == label) {
             Toast.makeText(context, context.getString(R.string.notset), Toast.LENGTH_LONG).show()
         } else {
-            (v as TextView).text = t
+            button.text = label
         }
-        savePreset(i, s)
+        savePreset(i, time)
     }
 
-    private fun savePreset(i: Int, s: String?) {
-        if (s == null) return
+    private fun savePreset(i: Int, s: String) {
         when (i) {
             1 -> Settings.preset1 = s
             2 -> Settings.preset2 = s
