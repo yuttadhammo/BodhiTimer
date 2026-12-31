@@ -22,6 +22,7 @@ import org.yuttadhammo.BodhiTimer.Const.TimerState.STOPPED
 import org.yuttadhammo.BodhiTimer.Const.TimerState.getText
 import org.yuttadhammo.BodhiTimer.Service.SoundService
 import org.yuttadhammo.BodhiTimer.Util.Settings
+import org.yuttadhammo.BodhiTimer.Util.Sounds
 import org.yuttadhammo.BodhiTimer.Util.Time
 import timber.log.Timber
 import java.util.Date
@@ -179,16 +180,16 @@ class AlarmTaskManager(private val mApp: Application) : AndroidViewModel(mApp) {
         }
     }
 
-    fun startAll() {
+    fun startAll(startSound: String = "") {
         var sessionDur = 0
         for (alarm in alarms) {
-            alarm.run()
+            if (!alarm.run()) return
             sessionDur += alarm.duration
         }
         val dur = curTimerDurationVal
         sessionDuration = sessionDur
         setSessionTimeStamp(sessionDur)
-        startTicker(dur)
+        startTicker(dur, startSound)
         Timber.v("Started ticker & timer, first duration: $dur")
     }
 
@@ -244,7 +245,7 @@ class AlarmTaskManager(private val mApp: Application) : AndroidViewModel(mApp) {
      *
      * @param time with which to count down
      */
-    private fun startTicker(time: Int) {
+    private fun startTicker(time: Int, startSound: String = "") {
         Timber.v("Starting the ticker: $time")
         setCurrentState(RUNNING)
         mCurrentState.value = RUNNING
@@ -260,7 +261,7 @@ class AlarmTaskManager(private val mApp: Application) : AndroidViewModel(mApp) {
             TIMER_TIC.toLong()
         )
         startDND()
-        startService()
+        startService(if (time > 0 && Settings.toneVolume > 0) startSound else "")
     }
 
     /**
@@ -543,12 +544,18 @@ class AlarmTaskManager(private val mApp: Application) : AndroidViewModel(mApp) {
         }
     }
 
-    private fun startService() {
+    private fun startService(startSound: String) {
         if (!prefs.getBoolean("useOldNotification", false)) {
             val startIntent = Intent(mApp.applicationContext, SoundService::class.java)
+            if (startSound.isNotEmpty()) {
+                startIntent.action = BroadcastTypes.BROADCAST_PLAY
+                startIntent.putExtra("uri", startSound)
+                startIntent.putExtra("stamp", System.currentTimeMillis())
+            }
             mApp.applicationContext.startService(startIntent)
+        } else if (startSound.isNotEmpty()) {
+            Sounds(mApp).play(startSound, Settings.toneVolume)
         }
-
     }
 
     private fun stopService() {

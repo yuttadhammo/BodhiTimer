@@ -26,8 +26,8 @@ data class AlarmTask(val context: Context, val offset: Int, val duration: Int) {
     var uri: String = ""
     var id: Int = 0
 
-    fun run() {
-        if (!ensureNecessaryPermission()) return
+    fun run(): Boolean {
+        if (!ensureNecessaryPermission()) return false
         val intent = Intent(context, TimerReceiver::class.java)
         intent.putExtra("offset", offset)
         intent.putExtra("duration", duration)
@@ -53,6 +53,7 @@ data class AlarmTask(val context: Context, val offset: Int, val duration: Int) {
             id + 1000, alarmInfoIntent, PendingIntent.FLAG_IMMUTABLE)
         val info = AlarmClockInfo(System.currentTimeMillis() + time, pendingAlarmInfo)
         mAlarmMgr.setAlarmClock(info, mPendingIntent)
+        return true
     }
 
     private fun ensureNecessaryPermission(): Boolean {

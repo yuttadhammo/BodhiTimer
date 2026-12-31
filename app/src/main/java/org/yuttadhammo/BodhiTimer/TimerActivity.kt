@@ -283,8 +283,10 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
             R.id.pauseButton -> when (mAlarmTaskManager!!.currentState.value) {
                 RUNNING -> mAlarmTaskManager!!.timerPause()
                 PAUSED -> mAlarmTaskManager!!.timerUnPause()
-                STOPPED ->                         // We are stopped and want to restore the last used timers.
-                    mAlarmTaskManager!!.startAlarms(mAlarmTaskManager!!.retrieveTimerList())
+                STOPPED -> {
+                    mAlarmTaskManager!!.loadLastTimers()
+                    startSelectedTimer()
+                }
             }
             R.id.stopButton -> {
                 mAlarmTaskManager!!.stopAlarmsAndTicker()
@@ -366,23 +368,30 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
         val tL = createSimpleTimerList(time)
         mAlarmTaskManager!!.saveTimerList(tL)
         mAlarmTaskManager!!.addAlarms(tL, 0)
-        if (startAll) {
-            mAlarmTaskManager!!.startAll()
-        }
+        if (startAll) startSelectedTimer()
+    }
+
+    private fun startSelectedTimer() {
+        // With a delay the preparation alarm already plays the start bell.
+        val sound = if (Settings.lastWasSimple && Settings.preparationTime == 0) {
+            startSoundUri()
+        } else ""
+        mAlarmTaskManager!!.startAll(sound)
+    }
+
+    private fun startSoundUri(): String = when (val uri = Settings.preSoundUri) {
+        "system" -> Settings.preSystemUri
+        "file" -> Settings.preFileUri
+        else -> uri
     }
 
     private fun createSimpleTimerList(time: Int): TimerList {
         val prepTime = Settings.preparationTime * 1000
-        var preUriString = Settings.preSoundUri
         val tL = TimerList()
 
         // Add a preparatory timer if the user has set it
         if (prepTime > 0) {
-            when (preUriString) {
-                "system" -> preUriString = Settings.preSystemUri
-                "file" -> preUriString = Settings.preFileUri
-            }
-            tL.timers.add(TimerList.Timer(prepTime, preUriString, SessionTypes.PREPARATION))
+            tL.timers.add(TimerList.Timer(prepTime, startSoundUri(), SessionTypes.PREPARATION))
         }
 
         var notificationUri = Settings.notificationUri
@@ -426,7 +435,7 @@ class TimerActivity : AppCompatActivity(), View.OnClickListener, OnSharedPrefere
                 widget = false
                 return
             }
-            Settings.lastWasSimple = true
+            Settings.lastWasSimple = false
             startAdvancedAlarm(advTimeString)
         } else {
             Timber.v("Saving simple time: " + msFromArray(numbers))
