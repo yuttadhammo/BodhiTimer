@@ -1,3 +1,7 @@
+# Development moved to GitLab
+
+https://gitlab.com/sirimangalo/BodhiTimer/
+
 # About
 Bodhi Timer is an elegant, minimalist countdown timer.
 It is designed mainly for use as a meditation timer but can easily be used for any similar purpose.
